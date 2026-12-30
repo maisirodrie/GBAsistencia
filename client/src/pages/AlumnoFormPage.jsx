@@ -445,12 +445,13 @@ export default function AlumnoFormPage() {
 
         if (formValues) {
             const { faja, grado, fecha } = formValues;
+            const fechaNorm = new Date(`${fecha}T12:00:00.000Z`);
             const historico = [...(alumnoData.historicoGraduaciones || [])];
             historico.push({
                 faja,
                 grado,
-                ultimaGraduacion: new Date(fecha),
-                fechaClasePromocion: new Date(fecha)
+                ultimaGraduacion: fechaNorm,
+                fechaClasePromocion: fechaNorm
             });
 
             historico.sort((a, b) => new Date(a.fechaClasePromocion) - new Date(b.fechaClasePromocion));
@@ -463,6 +464,94 @@ export default function AlumnoFormPage() {
                 });
                 syncAlumnoData(data);
                 showToast("Registro agregado al historial", "success");
+            } catch (e) {
+                showAlert({ title: "Error", text: e.response?.data?.message ?? "Error", icon: "error" });
+            }
+        }
+    }
+
+    async function editarHistorial(index) {
+        const entry = alumnoData?.historicoGraduaciones?.[index];
+        if (!entry) return;
+
+        const fechaLocal = entry.fechaClasePromocion ? toLocal(entry.fechaClasePromocion) : new Date();
+        const fechaStr = format(fechaLocal, "yyyy-MM-dd");
+        const fajasDisponibles = FAJAS_POR_CATEGORIA[categoria] || FAJAS_POR_CATEGORIA["Adulto"];
+        const optionsFajas = fajasDisponibles.map(f => `<option value="${f}" ${f === entry.faja ? 'selected' : ''}>${f}</option>`).join('');
+
+        const { value: formValues } = await Swal.fire({
+            title: 'Editar Registro del Historial',
+            html: `
+                <div style="text-align: left; display: flex; flex-direction: column; gap: 15px;">
+                    <div>
+                        <label style="display: block; font-size: 11px; font-weight: 900; text-transform: uppercase; color: #94a3b8; margin-bottom: 5px;">Cinturón (${categoria})</label>
+                        <select id="swal-edit-faja" class="swal2-select" style="margin: 0; width: 100%; box-sizing: border-box; background: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 8px; padding: 8px;">
+                            ${optionsFajas}
+                        </select>
+                    </div>
+                    <div>
+                        <label style="display: block; font-size: 11px; font-weight: 900; text-transform: uppercase; color: #94a3b8; margin-bottom: 5px;">Grado</label>
+                        <select id="swal-edit-grado" class="swal2-select" style="margin: 0; width: 100%; box-sizing: border-box; background: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 8px; padding: 8px;">
+                            ${[0, 1, 2, 3, 4].map(g => `<option value="${g}" ${Number(entry.grado) === g ? 'selected' : ''}>${g === 0 ? 'Sin Grado' : `${g}º Grado`}</option>`).join('')}
+                        </select>
+                    </div>
+                    <div>
+                        <label style="display: block; font-size: 11px; font-weight: 900; text-transform: uppercase; color: #94a3b8; margin-bottom: 5px;">Fecha de Promoción</label>
+                        <input id="swal-edit-fecha" type="date" class="swal2-input" style="margin: 0; width: 100%; box-sizing: border-box; background: #0f172a; color: #f8fafc; border: 1px solid #334155; border-radius: 8px; padding: 8px; color-scheme: dark;" value="${fechaStr}">
+                    </div>
+                </div>
+            `,
+            focusConfirm: false,
+            background: '#0f172a',
+            color: '#f8fafc',
+            confirmButtonColor: '#2563eb',
+            confirmButtonText: 'Guardar Cambios',
+            showCancelButton: true,
+            cancelButtonText: 'Cancelar',
+            cancelButtonColor: '#334155',
+            preConfirm: () => {
+                const faja = document.getElementById('swal-edit-faja').value;
+                const grado = parseInt(document.getElementById('swal-edit-grado').value);
+                const fecha = document.getElementById('swal-edit-fecha').value;
+                if (!fecha) {
+                    Swal.showValidationMessage('Debes ingresar una fecha válida');
+                    return false;
+                }
+                return { faja, grado, fecha };
+            }
+        });
+
+        if (formValues) {
+            const { faja, grado, fecha } = formValues;
+            const fechaNorm = new Date(`${fecha}T12:00:00.000Z`);
+            const historico = [...(alumnoData.historicoGraduaciones || [])];
+            const isLatest = index === historico.length - 1;
+
+            historico[index] = {
+                ...historico[index],
+                faja,
+                grado,
+                fechaClasePromocion: fechaNorm,
+                ...(historico[index].fajaAnterior ? {} : { ultimaGraduacion: fechaNorm })
+            };
+
+            historico.sort((a, b) => new Date(a.fechaClasePromocion) - new Date(b.fechaClasePromocion));
+
+            const payload = {
+                ...getValues(),
+                categoria,
+                historicoGraduaciones: historico
+            };
+
+            // Si se editó la última graduación (la actual del alumno), sincronizar también Última Grad.
+            if (isLatest && faja === (watch("faja") || alumnoData.faja) && Number(grado) === Number(watch("grado") ?? alumnoData.grado)) {
+                payload.ultimaGraduacion = fecha;
+            }
+
+            try {
+                const { data } = await updateAlumno(id, payload);
+                syncAlumnoData(data);
+                showToast("Historial actualizado", "success");
             } catch (e) {
                 showAlert({ title: "Error", text: e.response?.data?.message ?? "Error", icon: "error" });
             }
@@ -1196,6 +1285,14 @@ export default function AlumnoFormPage() {
                                                 </div>
                                                 <div className="flex items-center gap-2">
                                                     <span className="text-[10px] font-bold bg-slate-800 text-slate-400 px-2 py-1 rounded-md border border-slate-700/50">HISTORIAL</span>
+                                                    <button
+                                                        type="button"
+                                                        onClick={(e) => { e.stopPropagation(); editarHistorial(alumnoData.historicoGraduaciones.length - 1 - i); }}
+                                                        className="text-slate-500 hover:text-blue-400 transition-colors p-1.5 rounded-lg hover:bg-blue-500/10"
+                                                        title="Editar fecha o grado"
+                                                    >
+                                                        ✏️
+                                                    </button>
                                                     <button
                                                         type="button"
                                                         onClick={(e) => { e.stopPropagation(); eliminarHistorial(alumnoData.historicoGraduaciones.length - 1 - i); }}

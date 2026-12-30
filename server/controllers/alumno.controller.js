@@ -243,7 +243,10 @@ export const updateAlumno = async (req, res) => {
             if (req.body.ultimaGraduacion === "") {
                 alumno.ultimaGraduacion = null;
             } else if (req.body.ultimaGraduacion) {
-                alumno.ultimaGraduacion = new Date(req.body.ultimaGraduacion);
+                const ugStr = String(req.body.ultimaGraduacion);
+                alumno.ultimaGraduacion = /^\d{4}-\d{2}-\d{2}$/.test(ugStr)
+                    ? new Date(`${ugStr}T12:00:00.000Z`)
+                    : new Date(req.body.ultimaGraduacion);
             }
         }
 

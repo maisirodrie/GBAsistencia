@@ -74,12 +74,22 @@ export const getFechaInicioFaja = (alumno) => {
     const history = alumno.historicoGraduaciones || [];
     
     // 1. Look for the first history entry that has the current belt.
-    // Its `ultimaGraduacion` is the date they got that belt.
     const currentBeltEntries = history.filter(h => h.faja === currentFaja);
     if (currentBeltEntries.length > 0) {
         const sorted = [...currentBeltEntries].sort((a, b) => new Date(a.fechaClasePromocion) - new Date(b.fechaClasePromocion));
-        if (sorted[0].ultimaGraduacion) {
-            return new Date(sorted[0].ultimaGraduacion);
+        const firstEntry = sorted[0];
+        // If this entry represents reaching Grado 0 or transitioning from another belt,
+        // `fechaClasePromocion` is the date they got this belt (`ultimaGraduacion` stores the *previous* belt date for reverts).
+        if (firstEntry.grado === 0 || (firstEntry.fajaAnterior && firstEntry.fajaAnterior !== currentFaja)) {
+            if (firstEntry.fechaClasePromocion) {
+                return new Date(firstEntry.fechaClasePromocion);
+            }
+        }
+        if (firstEntry.ultimaGraduacion) {
+            return new Date(firstEntry.ultimaGraduacion);
+        }
+        if (firstEntry.fechaClasePromocion) {
+            return new Date(firstEntry.fechaClasePromocion);
         }
     }
     
